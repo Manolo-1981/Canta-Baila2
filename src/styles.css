@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Outfit", system-ui, sans-serif;
-  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: system-ui, sans-serif;
+  --font-display: Georgia, serif;
   --color-blush: #fff1f6;
   --color-blush-2: #ffe3ee;
   --color-primary: #ff2e7e;

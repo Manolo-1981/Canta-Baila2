@@ -580,7 +580,13 @@ function CreateView({
                 estilo === item.id ? "border-primary" : "border-line"
               }`}
             >
-              <img src={item.image} alt="" className="h-full w-full object-cover" />
+              <img
+                src={item.image}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
             </span>
             <span className="mt-1 block text-xs font-semibold">
               {item.id}

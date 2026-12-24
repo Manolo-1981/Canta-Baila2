@@ -6,7 +6,6 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
-self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
-  event.respondWith(fetch(event.request));
+self.addEventListener("fetch", () => {
+  // No intercepta la red: si respondemos aquí, la apertura se vuelve más lenta.
 });
