@@ -14,6 +14,7 @@ export type GenInput = {
   modo: Modo;
   phase: Phase;
   duration: number;
+  letraOffset?: number;
 };
 
 export type StartResult = { ok: true; requestId: string } | { ok: false; error: string };
@@ -46,36 +47,55 @@ function lyricsText(value: string, max: number) {
     .slice(0, max);
 }
 
+export function lyricsSlice(value: string, duration: number, offset = 0) {
+  const full = lyricsText(value, 800);
+  const start = Math.min(Math.max(0, Math.floor(offset) || 0), full.length);
+  const raw = full.slice(start);
+  const rest = raw.replace(/^\s+/, "");
+  const skipped = raw.length - rest.length;
+  const budget = duration >= 15 ? 220 : duration >= 10 ? 150 : 90;
+  if (!rest) return { text: "", next: full.length };
+  if (rest.length <= budget) return { text: rest, next: full.length };
+  let cut = rest.lastIndexOf("\n", budget);
+  if (cut < 24) cut = rest.lastIndexOf(" ", budget);
+  if (cut < 24) cut = budget;
+  const text = rest.slice(0, cut).trim();
+  return { text, next: Math.min(full.length, start + skipped + cut) };
+}
+
+function spoken(letra: string, tema: string) {
+  const line = letra.replace(/"/g, "'").replace(/\s+/g, " ").trim();
+  if (!line) return ` The song is called "${tema}". Do not invent new lyrics.`;
+  return ` The person sings only these Spanish words, in this order, with clear lip-sync, and says no other words: "${line}". The song is called "${tema}".`;
+}
+
 function buildPrompt(input: GenInput) {
   const lock =
-    "Keep the exact same person, face, age, clothes and place. Do not add people. Do not change who they are. Realistic, no logos, no subtitles, no on-screen text.";
+    "Keep the exact same person, face, age, clothes and place. Do not add people. Realistic, no logos, no subtitles, no on-screen text.";
   const style = STYLE_HINT[input.estilo];
   const tema = clean(input.tema, 80) || "un momento feliz";
-  const letra = lyricsText(input.letra, 800);
+  const letra = lyricsSlice(input.letra, input.duration, input.letraOffset || 0).text;
   const note = clean(input.cambio, 140) || "que sonría";
-  const sung = letra
-    ? ` Title: "${tema}". The title is not lyrics. Sing only the Spanish words below, in this exact order, word for word. Do not rewrite, translate, censor, paraphrase, shorten by changing words, or invent any other line. Do not swap in a different song. If time runs out, stop. Never replace a word. Direction does not change the words. LYRICS: """${letra}"""`
-    : ` Title: "${tema}".`;
+  const words = spoken(letra, tema);
 
   if (input.phase === "extra") {
-    const from =
-      "Continue seamlessly from the exact last frame of this video, with no cut and no reset.";
+    const from = "Continue from the exact last frame, with no cut.";
     if (input.modo === "baile") {
-      return `${lock} ${from} The same person keeps dancing, full body, natural steps. Style: ${style}. Mood: ${tema}. Direction: ${note}.`;
+      return `${lock} ${from} The same person keeps dancing, full body. Style: ${style}. Mood: ${tema}. ${note}.`;
     }
     if (input.modo === "canto") {
-      return `${lock} ${from} The same person keeps singing in Spanish with clear mouth movement and lip-sync. Style: ${style}.${sung} Direction: ${note}.`;
+      return `${lock} ${from} The same person keeps singing in Spanish.${words} Style: ${style}. ${note}.`;
     }
-    return `${lock} ${from} The same person keeps singing in Spanish with clear mouth movement and lip-sync AND dancing at the same time, full body. Do not stop the song. Do not stop the dance. Both happen together for the whole extension. Style: ${style}.${sung} Direction: ${note}.`;
+    return `${lock} ${from} The same person keeps singing in Spanish and dancing at the same time.${words} Style: ${style}. ${note}.`;
   }
 
   if (input.modo === "baile") {
-    return `${lock} The person smiles and dances to the music with natural full-body movement. Style: ${style}. Mood: ${tema}. Direction: ${note}.`;
+    return `${lock} The person smiles and dances, full body. Style: ${style}. Mood: ${tema}. ${note}.`;
   }
   if (input.modo === "ambos") {
-    return `${lock} The person looks into the camera, smiles, and sings in Spanish with clear mouth movement and lip-sync while dancing at the same time with natural full-body movement. Do not only sing. Do not only dance. Both happen together. Style: ${style}.${sung} Direction: ${note}.`;
+    return `${lock} The person sings in Spanish and dances at the same time, full body.${words} Style: ${style}. ${note}.`;
   }
-  return `${lock} The person looks into the camera, smiles and sings in Spanish with clear mouth movement and lip-sync. Style: ${style}.${sung} Direction: ${note}.`;
+  return `${lock} The person looks into the camera and sings in Spanish.${words} Style: ${style}. ${note}.`;
 }
 
 function isPublicVideoUrl(value: string) {
@@ -141,15 +161,34 @@ function parseGen(input: GenInput): { ok: true; value: GenInput } | { ok: false;
 function readError(status: number, text: string) {
   if (status === 429) return "Grok está ocupado. Espera un momento e intenta otra vez.";
   if (status === 401 || status === 403) return "No se pudo autorizar la generación.";
+  const detail = readDetail(text);
+  if (detail) return friendly(detail);
+  return "No se pudo generar el video. Intenta de nuevo.";
+}
+
+function readDetail(text: string) {
   try {
     const body = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
     const detail =
       typeof body.error === "string" ? body.error : body.error?.message || body.message || "";
-    if (detail) return `No se pudo generar el video. ${String(detail).slice(0, 160)}`;
+    return String(detail || "").trim();
   } catch {
-    /* ignore */
+    return "";
   }
-  return "No se pudo generar el video. Intenta de nuevo.";
+}
+
+function friendly(detail: string) {
+  const text = detail.toLowerCase();
+  if (/construct|unable to|could not|internal/.test(text)) {
+    return "No se pudo armar el video. Prueba con el comienzo de la letra, o elige 10 o 15 segundos.";
+  }
+  if (/moderat|content|policy|safety|violat|blocked/.test(text)) {
+    return "Esa letra o esa foto no se pudo usar. Prueba con otras palabras.";
+  }
+  if (/too long|prompt/.test(text) && /long|length|large/.test(text)) {
+    return "La letra es muy larga para ese video. Deja solo el comienzo.";
+  }
+  return `No se pudo generar el video. ${detail.slice(0, 140)}`;
 }
 
 async function postVideo(apiKey: string, url: string, body: Record<string, unknown>) {
@@ -246,18 +285,10 @@ export const startClip = createServerFn({ method: "POST" })
       image: { url: parsed.value.imageDataUrl },
       duration: parsed.value.duration,
       resolution: "720p",
-      storage_options: {
-        filename: "canta-baila-base.mp4",
-        public_url: true,
-      },
     };
 
     try {
       let { res, text } = await postVideo(apiKey, "https://api.x.ai/v1/videos/generations", payload);
-      if (!res.ok && (res.status === 400 || res.status === 404) && /storage|filename|public_url/i.test(text)) {
-        delete payload.storage_options;
-        ({ res, text } = await postVideo(apiKey, "https://api.x.ai/v1/videos/generations", payload));
-      }
       if (!res.ok && (res.status === 400 || res.status === 404) && /model|resolution/i.test(text)) {
         ({ res, text } = await postVideo(apiKey, "https://api.x.ai/v1/videos/generations", {
           ...payload,
@@ -265,7 +296,10 @@ export const startClip = createServerFn({ method: "POST" })
           resolution: "480p",
         }));
       }
-      if (!res.ok) return { ok: false, error: readError(res.status, text) };
+      if (!res.ok) {
+        console.error("[canta] start failed", res.status, text.slice(0, 240));
+        return { ok: false, error: readError(res.status, text) };
+      }
 
       const requestId = readRequestId(text);
       if (!requestId) return { ok: false, error: "Grok no devolvió el video. Intenta de nuevo." };
@@ -318,7 +352,8 @@ export const pollClip = createServerFn({ method: "POST" })
       }
       if (["failed", "error", "expired"].includes(status)) {
         const detail = typeof body.error === "string" ? body.error : body.error?.message;
-        return { ok: false, error: detail ? String(detail).slice(0, 160) : "La generación falló." };
+        console.error("[canta] poll failed", status, String(detail || "").slice(0, 240));
+        return { ok: false, error: detail ? friendly(String(detail)) : "No se pudo armar el video. Intenta otra vez." };
       }
       const progress = typeof body.progress === "number" ? Math.round(body.progress) : null;
       return {

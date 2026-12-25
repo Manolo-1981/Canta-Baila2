@@ -20,7 +20,7 @@ import {
   Trash2,
   UserRound,
 } from "lucide-react";
-import { pollClip, startClip, type GenInput } from "@/lib/canta.functions";
+import { lyricsSlice, pollClip, startClip, type GenInput } from "@/lib/canta.functions";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import {
   ESTILOS,
@@ -156,6 +156,7 @@ export function CantaApp() {
         modo: state.modo,
         phase,
         duration: phase === "extra" ? extra : segundos,
+        letraOffset: phase === "extra" ? lyricsSlice(state.letra, segundos, 0).next : 0,
       },
     });
     if (!started.ok) throw new Error(started.error);
@@ -302,7 +303,7 @@ export function CantaApp() {
 
         <footer className="mt-6 text-center">
           <p className="font-display text-sm font-bold tracking-widest">MVB</p>
-          <p className="mt-1 text-xs tracking-wide text-muted">CANTA · BAILA · BRILLA · v2.3</p>
+          <p className="mt-1 text-xs tracking-wide text-muted">CANTA · BAILA · BRILLA · v2.4</p>
         </footer>
       </div>
 
@@ -468,6 +469,12 @@ function CreateView({
   const setSegundos = useCanta((s) => s.setSegundos);
   const setExtra = useCanta((s) => s.setExtra);
   const [letraNota, setLetraNota] = useState("");
+  const segundosOk = segundos === 6 || segundos === 10 || segundos === 15 ? segundos : 15;
+  const extraOk = extra === 6 || extra === 10 ? extra : 0;
+  const canto = lyricsSlice(letra, segundosOk, 0);
+  const sigue = extraOk ? lyricsSlice(letra, extraOk, canto.next) : { text: "", next: canto.next };
+  const cantoLine = canto.text.replace(/\s+/g, " ");
+  const sigueLine = sigue.text.replace(/\s+/g, " ");
 
   async function copiarLetra() {
     const text = letra.trim();
@@ -615,7 +622,12 @@ function CreateView({
       />
       {letraNota ? <p className="mt-1 text-xs text-muted">{letraNota}</p> : null}
       <p className="mt-1 text-xs text-muted">
-        Se canta tal cual la escribes, palabra por palabra. En pocos segundos alcanza el comienzo, sin cambiar la letra.
+        {modo !== "baile" && canto.text
+          ? canto.next < letra.trim().length
+            ? `En estos ${segundos}s se canta solo esto, tal cual: "${cantoLine}".`
+            : "Se canta esta letra tal cual, sin cambiar palabras."
+          : "Si la letra es larga, el video canta el comienzo, palabra por palabra."}
+        {modo !== "baile" && sigueLine ? ` La extensión sigue con: "${sigueLine}".` : ""}
       </p>
 
       <h2 className="mt-4 flex items-center gap-1 text-sm font-extrabold">
