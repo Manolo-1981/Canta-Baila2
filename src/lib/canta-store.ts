@@ -33,7 +33,8 @@ type CantaState = {
   tema: string;
   letra: string;
   cambio: string;
-  extension: boolean;
+  segundos: 6 | 10 | 15;
+  extra: 0 | 6 | 10;
   videos: SavedVideo[];
   setTab: (tab: Tab) => void;
   setNombre: (nombre: string) => void;
@@ -43,7 +44,8 @@ type CantaState = {
   setTema: (tema: string) => void;
   setLetra: (letra: string) => void;
   setCambio: (cambio: string) => void;
-  setExtension: (extension: boolean) => void;
+  setSegundos: (segundos: 6 | 10 | 15) => void;
+  setExtra: (extra: 0 | 6 | 10) => void;
   saveVideo: (video: Omit<SavedVideo, "id" | "createdAt">) => void;
   removeVideo: (id: string) => void;
 };
@@ -59,7 +61,8 @@ export const useCanta = create<CantaState>()(
       tema: "Amor en Navidad",
       letra: "Feliz Navidad, amor en Navidad, baila conmigo esta noche.",
       cambio: "Que sonría y baile",
-      extension: true,
+      segundos: 15,
+      extra: 10,
       videos: [],
       setTab: (tab) => set({ tab }),
       setNombre: (nombre) => set({ nombre }),
@@ -69,7 +72,8 @@ export const useCanta = create<CantaState>()(
       setTema: (tema) => set({ tema }),
       setLetra: (letra) => set({ letra }),
       setCambio: (cambio) => set({ cambio }),
-      setExtension: (extension) => set({ extension }),
+      setSegundos: (segundos) => set({ segundos }),
+      setExtra: (extra) => set({ extra }),
       saveVideo: (video) =>
         set((state) => ({
           videos: [

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
-  ChevronRight,
+  Camera,
   Clapperboard,
   ClipboardPaste,
   Clock,
@@ -76,7 +76,6 @@ async function waitForClip(requestId: string, onTick: (message: string) => void)
 
 export function CantaApp() {
   const state = useCanta();
-  const fileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -108,21 +107,22 @@ export function CantaApp() {
     });
   }, [clips, clipIndex]);
 
-  const extendOn = state.extension;
-  const total = extendOn ? 25 : 15;
+  const segundos = state.segundos === 6 || state.segundos === 10 || state.segundos === 15 ? state.segundos : 15;
+  const extra = state.extra === 6 || state.extra === 10 ? state.extra : 0;
+  const extendOn = extra > 0;
+  const total = segundos + extra;
   const together = state.modo === "ambos";
-  const detail =
-    state.modo === "baile"
+  const detail = together
+    ? extendOn
+      ? `${segundos}s cantando y bailando + ${extra}s desde el último fotograma`
+      : `${segundos}s cantando y bailando juntos`
+    : state.modo === "baile"
       ? extendOn
-        ? "15s de baile + 10s desde el último fotograma"
-        : "15s de baile"
-      : together
-        ? extendOn
-          ? "15s cantando y bailando + 10s más, juntos, desde el último fotograma"
-          : "15s cantando y bailando juntos"
-        : extendOn
-          ? "15s de canto + 10s desde el último fotograma"
-          : "15s de canto";
+        ? `${segundos}s de baile + ${extra}s desde el último fotograma`
+        : `${segundos}s de baile`
+      : extendOn
+        ? `${segundos}s de canto + ${extra}s desde el último fotograma`
+        : `${segundos}s de canto`;
 
   function go(tab: Tab) {
     state.setTab(tab);
@@ -131,10 +131,14 @@ export function CantaApp() {
 
   async function onFile(file: File | undefined) {
     if (!file) return;
+    if (file.type.startsWith("video/") || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)) {
+      setStatus("Eso es un video. Elige una foto en Galería o tócala con Cámara.");
+      return;
+    }
     try {
       const photo = await fileToPhoto(file);
       state.setPhoto(photo);
-      setStatus("Foto lista. Ya puedes generar.");
+      setStatus("Foto lista. Escribe el nombre, la letra y los segundos.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "No se pudo leer la foto.");
     }
@@ -151,6 +155,7 @@ export function CantaApp() {
         cambio: state.cambio,
         modo: state.modo,
         phase,
+        duration: phase === "extra" ? extra : segundos,
       },
     });
     if (!started.ok) throw new Error(started.error);
@@ -167,7 +172,7 @@ export function CantaApp() {
     setExtended(false);
     setShowSave(false);
     setClips([]);
-    setStatus("Generando tus 15s… puede tardar uno o dos minutos.");
+    setStatus(`Generando tus ${segundos}s… puede tardar uno o dos minutos.`);
     try {
       const url = await runClip(state.photo, "base");
       setClips([url]);
@@ -176,9 +181,9 @@ export function CantaApp() {
       setStatus(
         extendOn
           ? together
-            ? "Listo. Al terminar puedes sumar 10s cantando y bailando desde el último fotograma."
-            : "Listo. Al terminar puedes sumar 10s desde el último fotograma."
-          : "Listo. 15s.",
+            ? `Listo. Al terminar puedes sumar ${extra}s cantando y bailando desde el último fotograma.`
+            : `Listo. Al terminar puedes sumar ${extra}s desde el último fotograma.`
+          : `Listo. ${segundos}s.`,
       );
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "No se pudo generar.");
@@ -197,10 +202,10 @@ export function CantaApp() {
     setShowExtend(false);
     setStatus(
       together
-        ? "Extendiendo 10s desde el último fotograma, cantando y bailando…"
+        ? `Extendiendo ${extra}s desde el último fotograma, cantando y bailando…`
         : state.modo === "baile"
-          ? "Extendiendo 10s de baile desde el último fotograma…"
-          : "Extendiendo 10s de canto desde el último fotograma…",
+          ? `Extendiendo ${extra}s de baile desde el último fotograma…`
+          : `Extendiendo ${extra}s de canto desde el último fotograma…`,
     );
     try {
       const url = await runClip("", "extra", source);
@@ -210,8 +215,8 @@ export function CantaApp() {
       setShowSave(true);
       setStatus(
         together
-          ? "Listo. 25s seguidos: canto y baile juntos desde el último fotograma."
-          : "Listo. 25s seguidos desde el último fotograma.",
+          ? `Listo. ${total}s seguidos: canto y baile juntos desde el último fotograma.`
+          : `Listo. ${total}s seguidos desde el último fotograma.`,
       );
     } catch (error) {
       setShowExtend(true);
@@ -230,13 +235,13 @@ export function CantaApp() {
       setShowExtend(true);
       setStatus(
         together
-          ? "Se quedó en el último fotograma. ¿Sumas 10s cantando y bailando?"
-          : "Se quedó en el último fotograma. ¿Sumas 10s?",
+          ? `Se quedó en el último fotograma. ¿Sumas ${extra}s cantando y bailando?`
+          : `Se quedó en el último fotograma. ¿Sumas ${extra}s?`,
       );
       return;
     }
     setShowSave(true);
-    setStatus(extended ? "Listo. 25s en total." : "Listo. 15s.");
+    setStatus(extended ? `Listo. ${total}s en total.` : `Listo. ${segundos}s.`);
   }
 
   function guardar() {
@@ -245,7 +250,7 @@ export function CantaApp() {
       tema: state.tema.trim() || state.estilo,
       estilo: state.estilo,
       modo: state.modo,
-      seconds: extended ? 25 : 15,
+      seconds: extended ? total : segundos,
       clips,
       photo: state.photo,
     });
@@ -274,7 +279,6 @@ export function CantaApp() {
         {state.tab === "inicio" ? (
           <>
             <CreateView
-              fileRef={fileRef}
               videoRef={videoRef}
               status={status}
               busy={busy}
@@ -298,7 +302,7 @@ export function CantaApp() {
 
         <footer className="mt-6 text-center">
           <p className="font-display text-sm font-bold tracking-widest">MVB</p>
-          <p className="mt-1 text-xs tracking-wide text-muted">CANTA · BAILA · BRILLA · v2.1</p>
+          <p className="mt-1 text-xs tracking-wide text-muted">CANTA · BAILA · BRILLA · v2.2</p>
         </footer>
       </div>
 
@@ -420,7 +424,6 @@ function NavButton({
 }
 
 function CreateView({
-  fileRef,
   videoRef,
   status,
   busy,
@@ -435,7 +438,6 @@ function CreateView({
   onSave,
   onEnded,
 }: {
-  fileRef: RefObject<HTMLInputElement | null>;
   videoRef: RefObject<HTMLVideoElement | null>;
   status: string;
   busy: boolean;
@@ -456,13 +458,15 @@ function CreateView({
   const tema = useCanta((s) => s.tema);
   const letra = useCanta((s) => s.letra);
   const cambio = useCanta((s) => s.cambio);
-  const extension = useCanta((s) => s.extension);
+  const segundos = useCanta((s) => s.segundos);
+  const extra = useCanta((s) => s.extra);
   const setModo = useCanta((s) => s.setModo);
   const setEstilo = useCanta((s) => s.setEstilo);
   const setTema = useCanta((s) => s.setTema);
   const setLetra = useCanta((s) => s.setLetra);
   const setCambio = useCanta((s) => s.setCambio);
-  const setExtension = useCanta((s) => s.setExtension);
+  const setSegundos = useCanta((s) => s.setSegundos);
+  const setExtra = useCanta((s) => s.setExtra);
   const [letraNota, setLetraNota] = useState("");
 
   async function copiarLetra() {
@@ -506,27 +510,37 @@ function CreateView({
 
   return (
     <section className="mt-4">
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={(event) => {
-          onFile(event.target.files?.[0]);
-          event.target.value = "";
-        }}
-      />
-      <button
-        type="button"
-        onClick={() => fileRef.current?.click()}
-        className="flex w-full items-center justify-between rounded-full border border-line px-4 py-3 text-sm font-extrabold"
-      >
-        <span className="flex items-center gap-2">
-          <ImagePlus className="size-4 text-primary" aria-hidden />
-          Subir foto
-        </span>
-        <ChevronRight className="size-4 text-muted" aria-hidden />
-      </button>
+      <p className="text-sm font-extrabold">Tu foto</p>
+      <p className="mt-1 text-xs text-muted">Galería abre fotos. Cámara toma una. No uses un video.</p>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl bg-primary px-3 py-3 text-sm font-extrabold text-on-primary">
+          <ImagePlus className="size-4" aria-hidden />
+          Galería
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic"
+            className="sr-only"
+            onChange={(event) => {
+              onFile(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
+        </label>
+        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-primary px-3 py-3 text-sm font-extrabold text-primary">
+          <Camera className="size-4" aria-hidden />
+          Cámara
+          <input
+            type="file"
+            accept="image/*"
+            capture="user"
+            className="sr-only"
+            onChange={(event) => {
+              onFile(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
+        </label>
+      </div>
 
       <div className="relative mt-3 h-56 overflow-hidden rounded-2xl bg-blush">
         {photo ? (
@@ -540,6 +554,99 @@ function CreateView({
         <span className="absolute bottom-3 left-3 rounded-full bg-ink/70 px-3 py-1 text-xs font-semibold text-on-primary">
           {estilo}
         </span>
+      </div>
+
+      <label className="mt-4 block text-sm font-extrabold" htmlFor="tema">
+        Nombre de la canción
+      </label>
+      <input
+        id="tema"
+        value={tema}
+        onChange={(event) => setTema(event.target.value)}
+        placeholder="Ej: Amor en Navidad"
+        enterKeyHint="next"
+        autoComplete="off"
+        className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-3 text-base outline-none focus:border-primary"
+      />
+
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <label className="text-sm font-extrabold" htmlFor="letra">
+          Letra de la canción
+        </label>
+        <span className="flex shrink-0 gap-3">
+          <button
+            type="button"
+            onClick={() => void copiarLetra()}
+            className="flex items-center gap-1 text-xs font-extrabold text-primary"
+          >
+            <Copy className="size-3.5" aria-hidden />
+            Copiar
+          </button>
+          <button
+            type="button"
+            onClick={() => void pegarLetra()}
+            className="flex items-center gap-1 text-xs font-extrabold text-primary"
+          >
+            <ClipboardPaste className="size-3.5" aria-hidden />
+            Pegar
+          </button>
+        </span>
+      </div>
+      <textarea
+        id="letra"
+        value={letra}
+        maxLength={800}
+        placeholder="Escribe o pega aquí la letra"
+        enterKeyHint="done"
+        onChange={(event) => {
+          setLetra(event.target.value);
+          if (letraNota) setLetraNota("");
+        }}
+        onPaste={(event) => {
+          const text = event.clipboardData.getData("text");
+          if (!text) return;
+          event.preventDefault();
+          const start = event.currentTarget.selectionStart ?? letra.length;
+          const end = event.currentTarget.selectionEnd ?? letra.length;
+          setLetra((letra.slice(0, start) + text + letra.slice(end)).slice(0, 800));
+          setLetraNota("Letra pegada.");
+        }}
+        className="mt-2 h-28 w-full resize-none rounded-xl border border-line bg-surface px-3 py-3 text-base outline-none select-text focus:border-primary"
+      />
+      {letraNota ? <p className="mt-1 text-xs text-muted">{letraNota}</p> : null}
+
+      <h2 className="mt-4 flex items-center gap-1 text-sm font-extrabold">
+        <Clock className="size-4 text-primary" aria-hidden />
+        Segundos
+      </h2>
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {([6, 10, 15] as const).map((n) => (
+          <button
+            key={n}
+            type="button"
+            onClick={() => setSegundos(n)}
+            className={`rounded-xl border-2 px-2 py-3 text-center text-sm font-extrabold ${
+              segundos === n ? "border-primary bg-blush-2" : "border-line bg-surface"
+            }`}
+          >
+            {n}s
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-xs font-extrabold">Extensión desde el último fotograma</p>
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {([0, 6, 10] as const).map((n) => (
+          <button
+            key={n}
+            type="button"
+            onClick={() => setExtra(n)}
+            className={`rounded-xl border-2 px-2 py-3 text-center text-xs font-extrabold ${
+              extra === n ? "border-primary bg-blush-2" : "border-line bg-surface"
+            }`}
+          >
+            {n === 0 ? "Sin extra" : `+${n}s`}
+          </button>
+        ))}
       </div>
 
       <div className="mt-3 grid grid-cols-3 gap-2">
@@ -602,66 +709,6 @@ function CreateView({
         ))}
       </div>
 
-      <label className="mt-3 block text-sm font-extrabold" htmlFor="tema">
-        Tema de la canción
-      </label>
-      <input
-        id="tema"
-        value={tema}
-        onChange={(event) => setTema(event.target.value)}
-        placeholder="Ej: Amor en Navidad"
-        className="mt-2 w-full rounded-xl border border-line px-3 py-3 text-sm outline-none focus:border-primary"
-      />
-
-      {modo !== "baile" ? (
-        <>
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <label className="text-sm font-extrabold" htmlFor="letra">
-              Letra de la canción
-            </label>
-            <span className="flex shrink-0 gap-3">
-            <button
-              type="button"
-              onClick={() => void copiarLetra()}
-              className="flex items-center gap-1 text-xs font-extrabold text-primary"
-            >
-              <Copy className="size-3.5" aria-hidden />
-              Copiar
-            </button>
-            <button
-              type="button"
-              onClick={() => void pegarLetra()}
-              className="flex items-center gap-1 text-xs font-extrabold text-primary"
-            >
-              <ClipboardPaste className="size-3.5" aria-hidden />
-              Pegar
-            </button>
-            </span>
-          </div>
-          <textarea
-            id="letra"
-            value={letra}
-            maxLength={800}
-            placeholder="Pega aquí la letra"
-            onChange={(event) => {
-              setLetra(event.target.value);
-              if (letraNota) setLetraNota("");
-            }}
-            onPaste={(event) => {
-              const text = event.clipboardData.getData("text");
-              if (!text) return;
-              event.preventDefault();
-              const start = event.currentTarget.selectionStart ?? letra.length;
-              const end = event.currentTarget.selectionEnd ?? letra.length;
-              setLetra((letra.slice(0, start) + text + letra.slice(end)).slice(0, 800));
-              setLetraNota("Letra pegada.");
-            }}
-            className="mt-2 h-28 w-full resize-none rounded-xl border border-line px-3 py-3 text-sm outline-none select-text focus:border-primary"
-          />
-          {letraNota ? <p className="mt-1 text-xs text-muted">{letraNota}</p> : null}
-        </>
-      ) : null}
-
       <label className="mt-3 block text-sm font-extrabold" htmlFor="cambio">
         Qué quieres cambiar
       </label>
@@ -670,37 +717,9 @@ function CreateView({
         value={cambio}
         onChange={(event) => setCambio(event.target.value)}
         placeholder="Que sonría y baile"
-        className="mt-2 w-full rounded-xl border border-line px-3 py-3 text-sm outline-none focus:border-primary"
+        autoComplete="off"
+        className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-3 text-base outline-none focus:border-primary"
       />
-
-      <h2 className="mt-4 flex items-center gap-1 text-sm font-extrabold">
-        <Clock className="size-4 text-primary" aria-hidden />
-        Duración
-      </h2>
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <div className="rounded-xl border-2 border-primary bg-blush-2 px-3 py-3 text-center text-sm font-extrabold">
-          15s
-          <span className="mt-0.5 block text-xs font-semibold text-muted">
-            {modo === "baile" ? "Baile" : modo === "ambos" ? "Canto y baile" : "Canto"}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => setExtension(!extension)}
-          className={`rounded-xl border-2 px-3 py-3 text-center text-sm font-extrabold ${
-            extension ? "border-primary bg-blush-2" : "border-line bg-surface"
-          }`}
-        >
-          +10s
-          <span className="mt-0.5 block text-xs font-semibold text-muted">
-            {modo === "baile"
-              ? "Más baile"
-              : modo === "ambos"
-                ? "Canto y baile juntos"
-                : "Sigue el canto"}
-          </span>
-        </button>
-      </div>
 
       <div className="mt-3 rounded-full bg-blush px-4 py-3 text-center text-sm font-extrabold">
         Total:{" "}
@@ -715,7 +734,7 @@ function CreateView({
         className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3.5 text-base font-extrabold text-on-primary disabled:opacity-60"
       >
         <Sparkles className="size-5" aria-hidden />
-        {busy ? "Generando…" : "Generar 15s"}
+        {busy ? "Generando…" : `Generar ${segundos}s`}
       </button>
       <p className="mt-2 text-center text-sm text-muted" aria-live="polite">
         {status || "Grok anima tu foto. El video puede tardar uno o dos minutos."}
@@ -742,7 +761,7 @@ function CreateView({
           disabled={busy}
           className="mt-3 w-full rounded-2xl bg-ink px-4 py-3.5 text-center text-base leading-snug font-extrabold text-on-primary disabled:opacity-60"
         >
-          Extender +10s desde el último fotograma
+          Extender +{extra}s desde el último fotograma
           {modo === "ambos" ? ", cantando y bailando" : ""}
         </button>
       ) : null}

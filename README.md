@@ -1,4 +1,4 @@
-# Canta + Baila 2.1
+# Canta + Baila 2.2
 
 Tu foto, tu música, tu momento. Canta + Baila genera un video corto a partir de una foto.
 

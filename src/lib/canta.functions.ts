@@ -13,6 +13,7 @@ export type GenInput = {
   cambio: string;
   modo: Modo;
   phase: Phase;
+  duration: number;
 };
 
 export type StartResult = { ok: true; requestId: string } | { ok: false; error: string };
@@ -94,6 +95,9 @@ function parseGen(input: GenInput): { ok: true; value: GenInput } | { ok: false;
     if (!isPublicVideoUrl(input.videoUrl || "")) {
       return { ok: false, error: "Falta el video para continuar desde el último fotograma." };
     }
+    if (input.duration !== 6 && input.duration !== 10) {
+      return { ok: false, error: "La extensión puede ser de 6 o 10 segundos." };
+    }
   } else {
     if (typeof input.imageDataUrl !== "string") return { ok: false, error: "Falta la foto." };
     if (!/^data:image\/(jpeg|jpg|png|webp);base64,[a-z0-9+/=]+$/i.test(input.imageDataUrl)) {
@@ -101,6 +105,9 @@ function parseGen(input: GenInput): { ok: true; value: GenInput } | { ok: false;
     }
     if (input.imageDataUrl.length > 1_800_000) {
       return { ok: false, error: "La foto es muy pesada. Prueba con otra." };
+    }
+    if (input.duration !== 6 && input.duration !== 10 && input.duration !== 15) {
+      return { ok: false, error: "Elige 6, 10 o 15 segundos." };
     }
     if (input.modo !== "baile" && clean(input.letra, 800).length < 8) {
       return { ok: false, error: "Escribe un poco de letra para cantar." };
@@ -157,23 +164,28 @@ function readRequestId(text: string) {
   }
 }
 
-async function startExtension(apiKey: string, prompt: string, videoUrl: string): Promise<StartResult> {
+async function startExtension(
+  apiKey: string,
+  prompt: string,
+  videoUrl: string,
+  duration: number,
+): Promise<StartResult> {
   const attempts: { url: string; body: Record<string, unknown> }[] = [
     {
       url: "https://api.x.ai/v1/videos/extensions",
-      body: { model: "grok-imagine-video", prompt, duration: 10, video: { url: videoUrl } },
+      body: { model: "grok-imagine-video", prompt, duration, video: { url: videoUrl } },
     },
     {
       url: "https://api.x.ai/v1/videos/extensions",
-      body: { model: "grok-imagine-video", prompt, duration: 10, video_url: videoUrl },
+      body: { model: "grok-imagine-video", prompt, duration, video_url: videoUrl },
     },
     {
       url: "https://api.x.ai/v1/videos/extend",
-      body: { model: "grok-imagine-video", prompt, duration: 10, video: { url: videoUrl } },
+      body: { model: "grok-imagine-video", prompt, duration, video: { url: videoUrl } },
     },
     {
       url: "https://api.x.ai/v1/videos/extensions",
-      body: { model: "grok-imagine-video-1.5", prompt, duration: 10, video: { url: videoUrl } },
+      body: { model: "grok-imagine-video-1.5", prompt, duration, video: { url: videoUrl } },
     },
   ];
 
@@ -211,7 +223,7 @@ export const startClip = createServerFn({ method: "POST" })
 
     if (parsed.value.phase === "extra") {
       try {
-        return await startExtension(apiKey, prompt, parsed.value.videoUrl || "");
+        return await startExtension(apiKey, prompt, parsed.value.videoUrl || "", parsed.value.duration);
       } catch {
         return { ok: false, error: "No hubo respuesta de Grok. Intenta de nuevo." };
       }
@@ -221,7 +233,7 @@ export const startClip = createServerFn({ method: "POST" })
       model: "grok-imagine-video-1.5-lite",
       prompt,
       image: { url: parsed.value.imageDataUrl },
-      duration: 15,
+      duration: parsed.value.duration,
       resolution: "720p",
       storage_options: {
         filename: "canta-baila-base.mp4",
