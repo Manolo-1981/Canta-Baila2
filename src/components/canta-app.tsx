@@ -302,7 +302,7 @@ export function CantaApp() {
 
         <footer className="mt-6 text-center">
           <p className="font-display text-sm font-bold tracking-widest">MVB</p>
-          <p className="mt-1 text-xs tracking-wide text-muted">CANTA · BAILA · BRILLA · v2.2</p>
+          <p className="mt-1 text-xs tracking-wide text-muted">CANTA · BAILA · BRILLA · v2.3</p>
         </footer>
       </div>
 
@@ -614,6 +614,9 @@ function CreateView({
         className="mt-2 h-28 w-full resize-none rounded-xl border border-line bg-surface px-3 py-3 text-base outline-none select-text focus:border-primary"
       />
       {letraNota ? <p className="mt-1 text-xs text-muted">{letraNota}</p> : null}
+      <p className="mt-1 text-xs text-muted">
+        Se canta tal cual la escribes, palabra por palabra. En pocos segundos alcanza el comienzo, sin cambiar la letra.
+      </p>
 
       <h2 className="mt-4 flex items-center gap-1 text-sm font-extrabold">
         <Clock className="size-4 text-primary" aria-hidden />

@@ -37,34 +37,45 @@ function clean(value: string, max: number) {
   return value.replace(/\s+/g, " ").trim().slice(0, max);
 }
 
+function lyricsText(value: string, max: number) {
+  return value
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, max);
+}
+
 function buildPrompt(input: GenInput) {
   const lock =
-    "Keep the exact same person, face, age, clothes and place. Do not add people. Do not change who they are. Realistic, family-friendly, no logos, no subtitles, no on-screen text.";
+    "Keep the exact same person, face, age, clothes and place. Do not add people. Do not change who they are. Realistic, no logos, no subtitles, no on-screen text.";
   const style = STYLE_HINT[input.estilo];
   const tema = clean(input.tema, 80) || "un momento feliz";
-  const letra = clean(input.letra, 800);
+  const letra = lyricsText(input.letra, 800);
   const note = clean(input.cambio, 140) || "que sonría";
-  const sung = letra ? ` They sing these words: "${letra}".` : "";
+  const sung = letra
+    ? ` Title: "${tema}". The title is not lyrics. Sing only the Spanish words below, in this exact order, word for word. Do not rewrite, translate, censor, paraphrase, shorten by changing words, or invent any other line. Do not swap in a different song. If time runs out, stop. Never replace a word. Direction does not change the words. LYRICS: """${letra}"""`
+    : ` Title: "${tema}".`;
 
   if (input.phase === "extra") {
     const from =
       "Continue seamlessly from the exact last frame of this video, with no cut and no reset.";
     if (input.modo === "baile") {
-      return `${lock} ${from} The same person keeps dancing, full body, natural steps. Style: ${style}. Theme: ${tema}. Direction: ${note}.`;
+      return `${lock} ${from} The same person keeps dancing, full body, natural steps. Style: ${style}. Mood: ${tema}. Direction: ${note}.`;
     }
     if (input.modo === "canto") {
-      return `${lock} ${from} The same person keeps singing in Spanish with clear mouth movement and lip-sync. Style: ${style}. Song theme: ${tema}.${sung} Direction: ${note}.`;
+      return `${lock} ${from} The same person keeps singing in Spanish with clear mouth movement and lip-sync. Style: ${style}.${sung} Direction: ${note}.`;
     }
-    return `${lock} ${from} The same person keeps singing in Spanish with clear mouth movement and lip-sync AND dancing at the same time, full body. Do not stop the song. Do not stop the dance. Both happen together for the whole extension. Style: ${style}. Song theme: ${tema}.${sung} Direction: ${note}.`;
+    return `${lock} ${from} The same person keeps singing in Spanish with clear mouth movement and lip-sync AND dancing at the same time, full body. Do not stop the song. Do not stop the dance. Both happen together for the whole extension. Style: ${style}.${sung} Direction: ${note}.`;
   }
 
   if (input.modo === "baile") {
-    return `${lock} The person smiles and dances to the music with natural full-body movement. Style: ${style}. Theme: ${tema}. Direction: ${note}.`;
+    return `${lock} The person smiles and dances to the music with natural full-body movement. Style: ${style}. Mood: ${tema}. Direction: ${note}.`;
   }
   if (input.modo === "ambos") {
-    return `${lock} The person looks into the camera, smiles, and sings in Spanish with clear mouth movement and lip-sync while dancing at the same time with natural full-body movement. Do not only sing. Do not only dance. Both happen together. Style: ${style}. Song theme: ${tema}.${sung} Direction: ${note}.`;
+    return `${lock} The person looks into the camera, smiles, and sings in Spanish with clear mouth movement and lip-sync while dancing at the same time with natural full-body movement. Do not only sing. Do not only dance. Both happen together. Style: ${style}.${sung} Direction: ${note}.`;
   }
-  return `${lock} The person looks into the camera, smiles and sings in Spanish with clear mouth movement and lip-sync. Style: ${style}. Song theme: ${tema}.${sung} Direction: ${note}.`;
+  return `${lock} The person looks into the camera, smiles and sings in Spanish with clear mouth movement and lip-sync. Style: ${style}.${sung} Direction: ${note}.`;
 }
 
 function isPublicVideoUrl(value: string) {
@@ -109,7 +120,7 @@ function parseGen(input: GenInput): { ok: true; value: GenInput } | { ok: false;
     if (input.duration !== 6 && input.duration !== 10 && input.duration !== 15) {
       return { ok: false, error: "Elige 6, 10 o 15 segundos." };
     }
-    if (input.modo !== "baile" && clean(input.letra, 800).length < 8) {
+    if (input.modo !== "baile" && lyricsText(input.letra, 800).length < 8) {
       return { ok: false, error: "Escribe un poco de letra para cantar." };
     }
   }
@@ -121,7 +132,7 @@ function parseGen(input: GenInput): { ok: true; value: GenInput } | { ok: false;
       imageDataUrl: input.phase === "extra" ? "" : input.imageDataUrl,
       videoUrl: input.phase === "extra" ? input.videoUrl : undefined,
       tema: clean(input.tema, 80),
-      letra: clean(input.letra, 800),
+      letra: lyricsText(input.letra, 800),
       cambio: clean(input.cambio, 140),
     },
   };
