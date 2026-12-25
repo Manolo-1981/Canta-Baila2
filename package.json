@@ -1,5 +1,6 @@
 {
-  "name": "app-builder-workspace",
+  "name": "canta-baila2",
+  "version": "2.1.0",
   "private": true,
   "sideEffects": false,
   "type": "module",

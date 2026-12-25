@@ -56,24 +56,6 @@ function fileToPhoto(file: File) {
   });
 }
 
-function captureFrame(video: HTMLVideoElement) {
-  try {
-    if (!video.videoWidth || !video.videoHeight) return null;
-    const max = 768;
-    const scale = Math.min(1, max / Math.max(video.videoWidth, video.videoHeight));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(2, Math.round(video.videoWidth * scale));
-    canvas.height = Math.max(2, Math.round(video.videoHeight * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const url = canvas.toDataURL("image/jpeg", 0.82);
-    return url.startsWith("data:image/jpeg") ? url : null;
-  } catch {
-    return null;
-  }
-}
-
 function clock(seconds: number) {
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
@@ -101,6 +83,7 @@ export function CantaApp() {
   const [clips, setClips] = useState<string[]>([]);
   const [clipIndex, setClipIndex] = useState(0);
   const [showExtend, setShowExtend] = useState(false);
+  const [extended, setExtended] = useState(false);
   const [showSave, setShowSave] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
 
@@ -125,17 +108,21 @@ export function CantaApp() {
     });
   }, [clips, clipIndex]);
 
-  const canExtend = state.modo !== "canto";
-  const extendOn = canExtend && state.extension;
+  const extendOn = state.extension;
   const total = extendOn ? 25 : 15;
+  const together = state.modo === "ambos";
   const detail =
     state.modo === "baile"
       ? extendOn
-        ? "15s de baile + 10s extra"
+        ? "15s de baile + 10s desde el último fotograma"
         : "15s de baile"
-      : extendOn
-        ? "15s de canto + 10s de baile"
-        : "15s de canto";
+      : together
+        ? extendOn
+          ? "15s cantando y bailando + 10s más, juntos, desde el último fotograma"
+          : "15s cantando y bailando juntos"
+        : extendOn
+          ? "15s de canto + 10s desde el último fotograma"
+          : "15s de canto";
 
   function go(tab: Tab) {
     state.setTab(tab);
@@ -153,10 +140,11 @@ export function CantaApp() {
     }
   }
 
-  async function runClip(imageDataUrl: string, phase: GenInput["phase"]) {
+  async function runClip(imageDataUrl: string, phase: GenInput["phase"], videoUrl?: string) {
     const started = await startClip({
       data: {
         imageDataUrl,
+        videoUrl,
         estilo: state.estilo,
         tema: state.tema,
         letra: state.letra,
@@ -176,6 +164,7 @@ export function CantaApp() {
     }
     setBusy(true);
     setShowExtend(false);
+    setExtended(false);
     setShowSave(false);
     setClips([]);
     setStatus("Generando tus 15s… puede tardar uno o dos minutos.");
@@ -184,7 +173,13 @@ export function CantaApp() {
       setClips([url]);
       setClipIndex(0);
       setShowSave(true);
-      setStatus(extendOn ? "Listo. Cuando termine puedes sumar 10s de baile." : "Listo. 15s.");
+      setStatus(
+        extendOn
+          ? together
+            ? "Listo. Al terminar puedes sumar 10s cantando y bailando desde el último fotograma."
+            : "Listo. Al terminar puedes sumar 10s desde el último fotograma."
+          : "Listo. 15s.",
+      );
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "No se pudo generar.");
     } finally {
@@ -193,21 +188,31 @@ export function CantaApp() {
   }
 
   async function extender() {
-    const video = videoRef.current;
-    const frame = video ? captureFrame(video) : null;
+    const source = clips[clips.length - 1];
+    if (!source || !source.startsWith("https://")) {
+      setStatus("No encuentro el video para continuar desde el último fotograma.");
+      return;
+    }
     setBusy(true);
     setShowExtend(false);
     setStatus(
-      frame
-        ? "Extendiendo 10s desde el último fotograma…"
-        : "Extendiendo 10s de baile con tu foto…",
+      together
+        ? "Extendiendo 10s desde el último fotograma, cantando y bailando…"
+        : state.modo === "baile"
+          ? "Extendiendo 10s de baile desde el último fotograma…"
+          : "Extendiendo 10s de canto desde el último fotograma…",
     );
     try {
-      const url = await runClip(frame || state.photo, "extra");
-      setClips((current) => [...current, url]);
-      setClipIndex(1);
+      const url = await runClip("", "extra", source);
+      setClips([url]);
+      setClipIndex(0);
+      setExtended(true);
       setShowSave(true);
-      setStatus("Listo. 25s en total: 15s y luego 10s de baile.");
+      setStatus(
+        together
+          ? "Listo. 25s seguidos: canto y baile juntos desde el último fotograma."
+          : "Listo. 25s seguidos desde el último fotograma.",
+      );
     } catch (error) {
       setShowExtend(true);
       setStatus(error instanceof Error ? error.message : "No se pudo extender.");
@@ -221,13 +226,17 @@ export function CantaApp() {
       setClipIndex((index) => index + 1);
       return;
     }
-    if (extendOn && clips.length === 1) {
+    if (extendOn && !extended) {
       setShowExtend(true);
-      setStatus("Se quedó en el último fotograma. ¿Sumas 10s de baile?");
+      setStatus(
+        together
+          ? "Se quedó en el último fotograma. ¿Sumas 10s cantando y bailando?"
+          : "Se quedó en el último fotograma. ¿Sumas 10s?",
+      );
       return;
     }
     setShowSave(true);
-    setStatus(clips.length > 1 ? "Listo. 25s en total." : "Listo. 15s.");
+    setStatus(extended ? "Listo. 25s en total." : "Listo. 15s.");
   }
 
   function guardar() {
@@ -236,7 +245,7 @@ export function CantaApp() {
       tema: state.tema.trim() || state.estilo,
       estilo: state.estilo,
       modo: state.modo,
-      seconds: clips.length > 1 ? 25 : 15,
+      seconds: extended ? 25 : 15,
       clips,
       photo: state.photo,
     });
@@ -274,7 +283,6 @@ export function CantaApp() {
               showSave={showSave}
               total={total}
               detail={detail}
-              canExtend={canExtend}
               onFile={(file) => void onFile(file)}
               onGenerate={() => void generar()}
               onExtend={() => void extender()}
@@ -290,7 +298,7 @@ export function CantaApp() {
 
         <footer className="mt-6 text-center">
           <p className="font-display text-sm font-bold tracking-widest">MVB</p>
-          <p className="mt-1 text-xs tracking-wide text-muted">CANTA · BAILA · BRILLA</p>
+          <p className="mt-1 text-xs tracking-wide text-muted">CANTA · BAILA · BRILLA · v2.1</p>
         </footer>
       </div>
 
@@ -421,7 +429,6 @@ function CreateView({
   showSave,
   total,
   detail,
-  canExtend,
   onFile,
   onGenerate,
   onExtend,
@@ -437,7 +444,6 @@ function CreateView({
   showSave: boolean;
   total: number;
   detail: string;
-  canExtend: boolean;
   onFile: (file: File | undefined) => void;
   onGenerate: () => void;
   onExtend: () => void;
@@ -675,28 +681,25 @@ function CreateView({
         <div className="rounded-xl border-2 border-primary bg-blush-2 px-3 py-3 text-center text-sm font-extrabold">
           15s
           <span className="mt-0.5 block text-xs font-semibold text-muted">
-            {modo === "baile" ? "Baile" : "Canto"}
+            {modo === "baile" ? "Baile" : modo === "ambos" ? "Canto y baile" : "Canto"}
           </span>
         </div>
-        {canExtend ? (
-          <button
-            type="button"
-            onClick={() => setExtension(!extension)}
-            className={`rounded-xl border-2 px-3 py-3 text-center text-sm font-extrabold ${
-              extension ? "border-primary bg-blush-2" : "border-line bg-surface"
-            }`}
-          >
-            +10s
-            <span className="mt-0.5 block text-xs font-semibold text-muted">
-              {modo === "baile" ? "Más baile" : "Extensión baile"}
-            </span>
-          </button>
-        ) : (
-          <div className="rounded-xl border-2 border-line px-3 py-3 text-center text-sm font-extrabold text-muted">
-            Solo canto
-            <span className="mt-0.5 block text-xs font-semibold">Sin extensión</span>
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={() => setExtension(!extension)}
+          className={`rounded-xl border-2 px-3 py-3 text-center text-sm font-extrabold ${
+            extension ? "border-primary bg-blush-2" : "border-line bg-surface"
+          }`}
+        >
+          +10s
+          <span className="mt-0.5 block text-xs font-semibold text-muted">
+            {modo === "baile"
+              ? "Más baile"
+              : modo === "ambos"
+                ? "Canto y baile juntos"
+                : "Sigue el canto"}
+          </span>
+        </button>
       </div>
 
       <div className="mt-3 rounded-full bg-blush px-4 py-3 text-center text-sm font-extrabold">
@@ -737,9 +740,10 @@ function CreateView({
           type="button"
           onClick={onExtend}
           disabled={busy}
-          className="mt-3 w-full rounded-2xl bg-ink px-4 py-3.5 text-base font-extrabold text-on-primary disabled:opacity-60"
+          className="mt-3 w-full rounded-2xl bg-ink px-4 py-3.5 text-center text-base leading-snug font-extrabold text-on-primary disabled:opacity-60"
         >
           Extender +10s desde el último fotograma
+          {modo === "ambos" ? ", cantando y bailando" : ""}
         </button>
       ) : null}
 

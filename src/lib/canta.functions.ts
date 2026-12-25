@@ -6,6 +6,7 @@ type Estilo = "Bachata" | "Merengue" | "Cumbia" | "Rancheras" | "Navidad";
 
 export type GenInput = {
   imageDataUrl: string;
+  videoUrl?: string;
   estilo: Estilo;
   tema: string;
   letra: string;
@@ -37,50 +38,81 @@ function clean(value: string, max: number) {
 
 function buildPrompt(input: GenInput) {
   const lock =
-    "Keep the exact same person, face, age, clothes and place as the photo. Do not add people. Do not change who they are. Realistic, family-friendly, no logos, no subtitles, no on-screen text.";
+    "Keep the exact same person, face, age, clothes and place. Do not add people. Do not change who they are. Realistic, family-friendly, no logos, no subtitles, no on-screen text.";
   const style = STYLE_HINT[input.estilo];
   const tema = clean(input.tema, 80) || "un momento feliz";
   const letra = clean(input.letra, 800);
   const note = clean(input.cambio, 140) || "que sonría";
-  const dance = input.modo === "baile" || (input.phase === "extra" && input.modo !== "canto");
+  const sung = letra ? ` They sing these words: "${letra}".` : "";
 
-  if (dance) {
-    const lead =
-      input.phase === "extra"
-        ? "Continue seamlessly from this exact frame into a dance."
-        : "The person starts dancing to the music.";
-    return `${lock} ${lead} Style: ${style}. They smile and dance with natural full-body movement. Theme: ${tema}. Direction: ${note}.`;
+  if (input.phase === "extra") {
+    const from =
+      "Continue seamlessly from the exact last frame of this video, with no cut and no reset.";
+    if (input.modo === "baile") {
+      return `${lock} ${from} The same person keeps dancing, full body, natural steps. Style: ${style}. Theme: ${tema}. Direction: ${note}.`;
+    }
+    if (input.modo === "canto") {
+      return `${lock} ${from} The same person keeps singing in Spanish with clear mouth movement and lip-sync. Style: ${style}. Song theme: ${tema}.${sung} Direction: ${note}.`;
+    }
+    return `${lock} ${from} The same person keeps singing in Spanish with clear mouth movement and lip-sync AND dancing at the same time, full body. Do not stop the song. Do not stop the dance. Both happen together for the whole extension. Style: ${style}. Song theme: ${tema}.${sung} Direction: ${note}.`;
   }
 
-  const more =
-    input.phase === "extra" ? "Continue the song from this exact frame." : "The person looks into the camera.";
-  return `${lock} ${more} They smile and sing in Spanish with clear mouth movement and lip-sync. Style: ${style}. Song theme: ${tema}. They sing these words gently: "${letra}". Direction: ${note}.`;
+  if (input.modo === "baile") {
+    return `${lock} The person smiles and dances to the music with natural full-body movement. Style: ${style}. Theme: ${tema}. Direction: ${note}.`;
+  }
+  if (input.modo === "ambos") {
+    return `${lock} The person looks into the camera, smiles, and sings in Spanish with clear mouth movement and lip-sync while dancing at the same time with natural full-body movement. Do not only sing. Do not only dance. Both happen together. Style: ${style}. Song theme: ${tema}.${sung} Direction: ${note}.`;
+  }
+  return `${lock} The person looks into the camera, smiles and sings in Spanish with clear mouth movement and lip-sync. Style: ${style}. Song theme: ${tema}.${sung} Direction: ${note}.`;
+}
+
+function isPublicVideoUrl(value: string) {
+  if (!value || value.length > 2048) return false;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return false;
+    const host = url.hostname.toLowerCase();
+    if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return false;
+    if (/^(127\.|10\.|192\.168\.|0\.0\.0\.0|\[)/.test(host)) return false;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function parseGen(input: GenInput): { ok: true; value: GenInput } | { ok: false; error: string } {
-  if (!input || typeof input.imageDataUrl !== "string") {
-    return { ok: false, error: "Falta la foto." };
-  }
-  if (!/^data:image\/(jpeg|jpg|png|webp);base64,[a-z0-9+/=]+$/i.test(input.imageDataUrl)) {
-    return { ok: false, error: "La foto tiene que ser JPG, PNG o WebP." };
-  }
-  if (input.imageDataUrl.length > 1_800_000) {
-    return { ok: false, error: "La foto es muy pesada. Prueba con otra." };
+  if (!input) return { ok: false, error: "No se pudo preparar el video." };
+  if (input.phase !== "base" && input.phase !== "extra") {
+    return { ok: false, error: "No se pudo preparar el video." };
   }
   if (!ESTILOS.has(input.estilo)) return { ok: false, error: "Elige un estilo." };
   if (input.modo !== "canto" && input.modo !== "baile" && input.modo !== "ambos") {
     return { ok: false, error: "Elige un modo." };
   }
-  if (input.phase !== "base" && input.phase !== "extra") {
-    return { ok: false, error: "No se pudo preparar el video." };
+
+  if (input.phase === "extra") {
+    if (!isPublicVideoUrl(input.videoUrl || "")) {
+      return { ok: false, error: "Falta el video para continuar desde el último fotograma." };
+    }
+  } else {
+    if (typeof input.imageDataUrl !== "string") return { ok: false, error: "Falta la foto." };
+    if (!/^data:image\/(jpeg|jpg|png|webp);base64,[a-z0-9+/=]+$/i.test(input.imageDataUrl)) {
+      return { ok: false, error: "La foto tiene que ser JPG, PNG o WebP." };
+    }
+    if (input.imageDataUrl.length > 1_800_000) {
+      return { ok: false, error: "La foto es muy pesada. Prueba con otra." };
+    }
+    if (input.modo !== "baile" && clean(input.letra, 800).length < 8) {
+      return { ok: false, error: "Escribe un poco de letra para cantar." };
+    }
   }
-  if (input.modo !== "baile" && input.phase === "base" && clean(input.letra, 800).length < 8) {
-    return { ok: false, error: "Escribe un poco de letra para cantar." };
-  }
+
   return {
     ok: true,
     value: {
       ...input,
+      imageDataUrl: input.phase === "extra" ? "" : input.imageDataUrl,
+      videoUrl: input.phase === "extra" ? input.videoUrl : undefined,
       tema: clean(input.tema, 80),
       letra: clean(input.letra, 800),
       cambio: clean(input.cambio, 140),
@@ -102,8 +134,8 @@ function readError(status: number, text: string) {
   return "No se pudo generar el video. Intenta de nuevo.";
 }
 
-async function postVideo(apiKey: string, body: Record<string, unknown>) {
-  const res = await fetch("https://api.x.ai/v1/videos/generations", {
+async function postVideo(apiKey: string, url: string, body: Record<string, unknown>) {
+  const res = await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -114,6 +146,54 @@ async function postVideo(apiKey: string, body: Record<string, unknown>) {
   });
   const text = await res.text();
   return { res, text };
+}
+
+function readRequestId(text: string) {
+  try {
+    const body = JSON.parse(text) as { request_id?: string; id?: string };
+    return body.request_id || body.id || "";
+  } catch {
+    return "";
+  }
+}
+
+async function startExtension(apiKey: string, prompt: string, videoUrl: string): Promise<StartResult> {
+  const attempts: { url: string; body: Record<string, unknown> }[] = [
+    {
+      url: "https://api.x.ai/v1/videos/extensions",
+      body: { model: "grok-imagine-video", prompt, duration: 10, video: { url: videoUrl } },
+    },
+    {
+      url: "https://api.x.ai/v1/videos/extensions",
+      body: { model: "grok-imagine-video", prompt, duration: 10, video_url: videoUrl },
+    },
+    {
+      url: "https://api.x.ai/v1/videos/extend",
+      body: { model: "grok-imagine-video", prompt, duration: 10, video: { url: videoUrl } },
+    },
+    {
+      url: "https://api.x.ai/v1/videos/extensions",
+      body: { model: "grok-imagine-video-1.5", prompt, duration: 10, video: { url: videoUrl } },
+    },
+  ];
+
+  let lastStatus = 500;
+  let lastText = "";
+  for (const attempt of attempts) {
+    const { res, text } = await postVideo(apiKey, attempt.url, attempt.body);
+    lastStatus = res.status;
+    lastText = text;
+    if (res.ok) {
+      const requestId = readRequestId(text);
+      if (!requestId) return { ok: false, error: "Grok no devolvió la extensión. Intenta de nuevo." };
+      return { ok: true, requestId };
+    }
+    if (res.status === 401 || res.status === 403 || res.status === 429) {
+      return { ok: false, error: readError(res.status, text) };
+    }
+    if (res.status !== 400 && res.status !== 404) break;
+  }
+  return { ok: false, error: readError(lastStatus, lastText) };
 }
 
 export const startClip = createServerFn({ method: "POST" })
@@ -127,28 +207,36 @@ export const startClip = createServerFn({ method: "POST" })
       return { ok: false, error: "Grok no está disponible para generar video en este momento." };
     }
 
-    const duration = parsed.value.phase === "extra" ? 10 : 15;
     const prompt = buildPrompt(parsed.value);
+
+    if (parsed.value.phase === "extra") {
+      try {
+        return await startExtension(apiKey, prompt, parsed.value.videoUrl || "");
+      } catch {
+        return { ok: false, error: "No hubo respuesta de Grok. Intenta de nuevo." };
+      }
+    }
+
     let payload: Record<string, unknown> = {
       model: "grok-imagine-video-1.5-lite",
       prompt,
       image: { url: parsed.value.imageDataUrl },
-      duration,
+      duration: 15,
       resolution: "720p",
       storage_options: {
-        filename: `canta-baila-${parsed.value.phase}.mp4`,
+        filename: "canta-baila-base.mp4",
         public_url: true,
       },
     };
 
     try {
-      let { res, text } = await postVideo(apiKey, payload);
+      let { res, text } = await postVideo(apiKey, "https://api.x.ai/v1/videos/generations", payload);
       if (!res.ok && (res.status === 400 || res.status === 404) && /storage|filename|public_url/i.test(text)) {
         delete payload.storage_options;
-        ({ res, text } = await postVideo(apiKey, payload));
+        ({ res, text } = await postVideo(apiKey, "https://api.x.ai/v1/videos/generations", payload));
       }
       if (!res.ok && (res.status === 400 || res.status === 404) && /model|resolution/i.test(text)) {
-        ({ res, text } = await postVideo(apiKey, {
+        ({ res, text } = await postVideo(apiKey, "https://api.x.ai/v1/videos/generations", {
           ...payload,
           model: "grok-imagine-video-1.5",
           resolution: "480p",
@@ -156,8 +244,7 @@ export const startClip = createServerFn({ method: "POST" })
       }
       if (!res.ok) return { ok: false, error: readError(res.status, text) };
 
-      const body = JSON.parse(text) as { request_id?: string; id?: string };
-      const requestId = body.request_id || body.id;
+      const requestId = readRequestId(text);
       if (!requestId) return { ok: false, error: "Grok no devolvió el video. Intenta de nuevo." };
       return { ok: true, requestId };
     } catch {
